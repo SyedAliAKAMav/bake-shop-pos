@@ -1,0 +1,13 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const {BakeryPOS,Product,seed}=require('../models.js');
+const setup=()=>new BakeryPOS(seed);
+test('money uses integer pence and totals quantities correctly',()=>{const p=setup();p.cart.add('P01');p.cart.add('P01');p.cart.add('P02');assert.equal(p.cart.subtotal,635);assert.equal(p.cart.count,3);});
+test('stock limit and negative or fractional quantity are rejected',()=>{const p=setup();assert.throws(()=>p.cart.set('P01',25));assert.throws(()=>p.cart.set('P01',-1));assert.throws(()=>p.cart.set('P01',1.5));});
+test('card checkout deducts stock, records a sale and clears basket',()=>{const p=setup();p.cart.set('P01',2);const s=p.checkout('Card');assert.equal(s.total,390);assert.equal(s.change,0);assert.equal(p.inventory.get('P01').stock,22);assert.equal(p.cart.count,0);assert.equal(p.sales.length,1);});
+test('cash calculates correct change',()=>{const p=setup();p.cart.add('P01');assert.equal(p.checkout('Cash',500).change,305);});
+test('insufficient cash preserves basket, sales and inventory',()=>{const p=setup();p.cart.add('P01');assert.throws(()=>p.checkout('Cash',100));assert.equal(p.cart.count,1);assert.equal(p.sales.length,0);assert.equal(p.inventory.get('P01').stock,24);});
+test('empty sale and unknown payment method are rejected',()=>{const p=setup();assert.throws(()=>p.checkout('Card'));p.cart.add('P01');assert.throws(()=>p.checkout('Crypto'));});
+test('stock updates cannot invalidate existing cart',()=>{const p=setup();p.cart.set('P01',2);assert.throws(()=>p.updateStock('P01',1));p.updateStock('P01',5);assert.equal(p.inventory.get('P01').stock,5);});
+test('summary and persistence round trip',()=>{const p=setup();p.cart.add('P01');p.checkout('Card');p.cart.add('P02');p.checkout('Cash',300);const saved=JSON.parse(JSON.stringify(p.snapshot()));const restored=new BakeryPOS(saved.products,saved.sales);assert.deepEqual(restored.summary(),{revenue:440,orders:2,items:2,average:220});assert.equal(restored.inventory.get('P01').stock,23);});
+test('invalid price and stock are rejected',()=>{assert.throws(()=>new Product({...seed[0],price:-1}));assert.throws(()=>new Product({...seed[0],stock:1.5}));});
